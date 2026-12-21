@@ -44,6 +44,66 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _extract_article_url(chunk: object) -> str | None:
+    ctx = getattr(chunk, "retrieved_context", None)
+    for meta in (getattr(ctx, "custom_metadata", None) or []) if ctx else []:
+        if getattr(meta, "key", None) == "article_url":
+            url = getattr(meta, "string_value", None)
+            if isinstance(url, str) and url.strip():
+                return url.strip()
+    return None
+
+
+def _extract_metadata_sources(
+    grounding: object,
+    *,
+    max_urls: int = 3,
+) -> tuple[str, list[tuple[str, str]]]:
+    chunks = list(getattr(grounding, "grounding_chunks", None) or [])
+    if not chunks:
+        return ("Grounding Sources (ranked by supported answer segments)", [])
+
+    supports = list(getattr(grounding, "grounding_supports", None) or [])
+    total_supports = len(supports)
+    url_support_counts: dict[str, int] = {}
+    first_seen_order: dict[str, int] = {}
+    order_counter = 0
+
+    for support in supports:
+        urls_in_segment: set[str] = set()
+        for idx in getattr(support, "grounding_chunk_indices", None) or []:
+            if isinstance(idx, int) and 0 <= idx < len(chunks):
+                url = _extract_article_url(chunks[idx])
+                if url:
+                    urls_in_segment.add(url)
+                    if url not in first_seen_order:
+                        first_seen_order[url] = order_counter
+                        order_counter += 1
+        for url in urls_in_segment:
+            url_support_counts[url] = url_support_counts.get(url, 0) + 1
+
+    if url_support_counts:
+        ranked = sorted(
+            url_support_counts.items(),
+            key=lambda item: (-item[1], first_seen_order[item[0]]),
+        )[:max_urls]
+        return (
+            "Grounding Sources (ranked by supported answer segments)",
+            [(url, f"grounded segments: {count} of {total_supports}") for url, count in ranked],
+        )
+
+    fallback_urls: list[tuple[str, str]] = []
+    seen_urls: set[str] = set()
+    for chunk in chunks:
+        url = _extract_article_url(chunk)
+        if url and url not in seen_urls:
+            seen_urls.add(url)
+            fallback_urls.append((url, ""))
+            if len(fallback_urls) >= max_urls:
+                break
+    return ("Retrieved (not necessarily cited)", fallback_urls)
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     args = parse_args(argv)
@@ -67,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     model = args.model.strip() or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    temperature = float(os.getenv("GEMINI_TEMPERATURE", "0").strip() or "0")
     prompt_file = Path(args.system_prompt_file)
     if prompt_file.exists():
         system_prompt = prompt_file.read_text(encoding="utf-8").strip()
@@ -83,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         contents=args.question,
         config=types.GenerateContentConfig(
             system_instruction=system_prompt,
-            temperature=0.2,
+            temperature=temperature,
             tools=[
                 types.Tool(
                     file_search=types.FileSearch(
@@ -114,6 +175,13 @@ def main(argv: list[str] | None = None) -> int:
             if title and title not in seen:
                 seen.add(title)
                 print(f"  - {title}")
+        source_label, source_urls = _extract_metadata_sources(grounding, max_urls=3)
+        if source_urls:
+            print(f"{source_label}:")
+            for url, note in source_urls:
+                print(f"  Article URL: {url}")
+                if note:
+                    print(f"    ({note})")
     return 0
 
 
