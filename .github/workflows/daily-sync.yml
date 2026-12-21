@@ -1,0 +1,86 @@
+name: Daily Knowledge Base Sync
+
+on:
+  schedule:
+    # Runs daily at 02:00 UTC (09:00 Asia/Ho_Chi_Minh).
+    # Note: GitHub disables scheduled workflows on public repos after 60 days of inactivity.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  delta-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare state and artifact directories
+        run: mkdir -p state artifacts data/articles
+
+      - name: Restore cached delta state (optimization; remote store is source of truth)
+        uses: actions/cache/restore@v4
+        with:
+          path: state/sync_state.json
+          key: kb-sync-state-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            kb-sync-state-${{ github.ref_name }}-
+
+      - name: Build Docker image
+        run: docker build -t kestrel-delta-sync:latest .
+
+      - name: Run one-shot delta sync container
+        env:
+          API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SOURCE_BASE_URL: ${{ secrets.SOURCE_BASE_URL }}
+          MAX_ARTICLES: ${{ vars.MAX_ARTICLES || '0' }}
+          MAX_UPLOAD_ARTICLES: ${{ vars.MAX_UPLOAD_ARTICLES || '50' }}
+          PINNED_ARTICLE_IDS: ${{ vars.PINNED_ARTICLE_IDS || '' }}
+          FILE_SEARCH_STORE_NAME: ${{ vars.FILE_SEARCH_STORE_NAME || '' }}
+          FILE_SEARCH_STORE_DISPLAY_NAME: ${{ vars.FILE_SEARCH_STORE_DISPLAY_NAME || 'kb-delta-store' }}
+          CHUNK_MAX_TOKENS: ${{ vars.CHUNK_MAX_TOKENS || '300' }}
+          CHUNK_OVERLAP_TOKENS: ${{ vars.CHUNK_OVERLAP_TOKENS || '40' }}
+        run: |
+          docker run --rm \
+            -e API_KEY \
+            -e SOURCE_BASE_URL \
+            -e MAX_ARTICLES \
+            -e MAX_UPLOAD_ARTICLES \
+            -e PINNED_ARTICLE_IDS \
+            -e FILE_SEARCH_STORE_NAME \
+            -e FILE_SEARCH_STORE_DISPLAY_NAME \
+            -e CHUNK_MAX_TOKENS \
+            -e CHUNK_OVERLAP_TOKENS \
+            -e STATE_PATH=/app/state/sync_state.json \
+            -e REPORT_PATH=/app/artifacts/last_run.json \
+            -e OUTPUT_DIR=/app/data/articles \
+            -v "${{ github.workspace }}/state:/app/state" \
+            -v "${{ github.workspace }}/artifacts:/app/artifacts" \
+            kestrel-delta-sync:latest main.py
+
+      - name: Save updated delta state to cache
+        if: success() && hashFiles('state/sync_state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state/sync_state.json
+          key: kb-sync-state-${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Publish run summary
+        if: always() && hashFiles('artifacts/last_run.json') != ''
+        run: |
+          echo "### Daily Sync Run Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/last_run.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload run report artifact
+        if: always() && hashFiles('artifacts/last_run.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-report-${{ github.run_number }}
+          path: |
+            artifacts/last_run.json
+            state/sync_state.json
+          retention-days: 30
