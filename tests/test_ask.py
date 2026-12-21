@@ -43,7 +43,7 @@ class AskMetadataSourcesTest(unittest.TestCase):
 
         label, items = _extract_metadata_sources(grounding, max_urls=3)
 
-        self.assertEqual(label, "Grounding Sources (ranked by supported answer segments)")
+        self.assertEqual(label, "Grounding Sources (ranked by grounded segments)")
         self.assertEqual(
             items,
             [
@@ -69,7 +69,7 @@ class AskMetadataSourcesTest(unittest.TestCase):
 
         label, items = _extract_metadata_sources(grounding, max_urls=3)
 
-        self.assertEqual(label, "Grounding Sources (ranked by supported answer segments)")
+        self.assertEqual(label, "Grounding Sources (ranked by grounded segments)")
         self.assertEqual(
             items,
             [
@@ -97,7 +97,7 @@ class AskMetadataSourcesTest(unittest.TestCase):
 
         label, items = _extract_metadata_sources(grounding, max_urls=3)
 
-        self.assertEqual(label, "Grounding Sources (ranked by supported answer segments)")
+        self.assertEqual(label, "Grounding Sources (ranked by grounded segments)")
         self.assertEqual(items, [])
 
 

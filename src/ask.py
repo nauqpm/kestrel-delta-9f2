@@ -61,7 +61,7 @@ def _extract_metadata_sources(
 ) -> tuple[str, list[tuple[str, str]]]:
     chunks = list(getattr(grounding, "grounding_chunks", None) or [])
     if not chunks:
-        return ("Grounding Sources (ranked by supported answer segments)", [])
+        return ("Grounding Sources (ranked by grounded segments)", [])
 
     supports = list(getattr(grounding, "grounding_supports", None) or [])
     total_supports = len(supports)
@@ -88,7 +88,7 @@ def _extract_metadata_sources(
             key=lambda item: (-item[1], first_seen_order[item[0]]),
         )[:max_urls]
         return (
-            "Grounding Sources (ranked by supported answer segments)",
+            "Grounding Sources (ranked by grounded segments)",
             [(url, f"grounded segments: {count} of {total_supports}") for url, count in ranked],
         )
 
