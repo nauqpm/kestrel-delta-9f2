@@ -1,0 +1,32 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.sample
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local runtime data, state, logs & temporary artifacts
+data/
+state/
+artifacts/
+logs/
+*.log
+
+# Prompt PDFs & OS clutter
+*.pdf
+.DS_Store
+Thumbs.db
