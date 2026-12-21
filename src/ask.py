@@ -34,7 +34,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--model",
         default="",
-        help="Override GEMINI_MODEL (default: gemini-2.5-flash).",
+        help="Override GEMINI_MODEL (default: gemini-3.5-flash-lite).",
     )
     parser.add_argument(
         "--system-prompt-file",
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    model = args.model.strip() or os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    model = args.model.strip() or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     prompt_file = Path(args.system_prompt_file)
     if prompt_file.exists():
         system_prompt = prompt_file.read_text(encoding="utf-8").strip()
