@@ -84,3 +84,55 @@ jobs:
             artifacts/last_run.json
             state/sync_state.json
           retention-days: 30
+
+      - name: Sanity check (src.ask)
+        if: success()
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FILE_SEARCH_STORE_NAME: ${{ vars.FILE_SEARCH_STORE_NAME || '' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || '' }}
+        run: |
+          QUESTION="How do I add a YouTube video?"
+          DOCKER_ENV_ARGS=(
+            -e GEMINI_API_KEY
+            -e API_KEY
+            -e FILE_SEARCH_STORE_NAME
+            -e STATE_PATH=/app/state/sync_state.json
+          )
+          if [ -n "${GEMINI_MODEL:-}" ]; then
+            DOCKER_ENV_ARGS+=(-e GEMINI_MODEL)
+          fi
+
+          set +e
+          docker run --rm \
+            --entrypoint python \
+            "${DOCKER_ENV_ARGS[@]}" \
+            -v "${{ github.workspace }}/state:/app/state:ro" \
+            kestrel-delta-sync:latest -m src.ask "$QUESTION" | tee artifacts/ask_output.txt
+          ASK_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          {
+            echo "### Assistant sanity check"
+            echo ""
+            printf '**Question:** `%s`\n\n' "$QUESTION"
+            echo '````text'
+            if [ -s artifacts/ask_output.txt ]; then
+              cat artifacts/ask_output.txt
+            else
+              echo "(no stdout captured; exit code: ${ASK_EXIT})"
+            fi
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$ASK_EXIT"
+
+      - name: Upload ask output artifact
+        if: success() && hashFiles('artifacts/ask_output.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ask-output
+          path: artifacts/ask_output.txt
+          retention-days: 30
