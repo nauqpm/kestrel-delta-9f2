@@ -1,50 +1,73 @@
 # kestrel-delta-9f2
 
-One-shot knowledge-base delta sync job: scrapes support articles to clean Markdown, tracks SHA-256 content hashes, and idempotently uploads only new/updated docs to a Google Gemini File Search Store via Python API.
+Scrapes a Help Center into clean Markdown and uploads articles to a Google Gemini File Search Store via the Python API. Runs as a daily delta sync so only newly added or updated articles are indexed.
 
 ## Setup
 
-```powershell
+Create `.env` from `.env.sample` (`cp .env.sample .env` or `Copy-Item .env.sample .env`) and configure the main variables:
+
+- `SOURCE_BASE_URL` – Help Center base URL (Zendesk Help Center v2 API compatible).
+- `GEMINI_API_KEY` – Gemini API key (`API_KEY` is also accepted for Docker runs).
+- `MAX_UPLOAD_ARTICLES` – Upload cap for Gemini Free Tier safety (default `50`; `0` = all).
+- `PINNED_ARTICLE_IDS` – Optional comma-separated article IDs always included in the sync set.
+
+**Never commit `.env` or API keys.**
+
+## Run Locally
+
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.sample .env
+
+python main.py                                    # Scrape -> delta sync -> Gemini store
+python -m src.ask "How do I add a YouTube video?" # Query the synced store
+python -m unittest discover -s tests -v           # Run unit tests
 ```
-Set `SOURCE_BASE_URL` and `GEMINI_API_KEY` in `.env` (never commit `.env`). Verbatim assistant prompt is committed at [prompts/system_prompt.txt](prompts/system_prompt.txt).
 
-## Run Locally & Docker
+## Run with Docker
 
-```powershell
-# Offline scrape + delta dry run (no remote upload)
-$env:DRY_RUN="true"; python main.py
-
-# Full sync (scrape all -> SHA-256 delta -> Gemini File Search Store)
-$env:DRY_RUN="false"; python main.py
-
-# Sanity-check query using prompts/system_prompt.txt against the synced store
-python -m src.ask "How do I add a YouTube video?"
-
-# Run unit tests
-python -m unittest discover -s tests -v
-
-# Docker one-shot run (python:3.12-slim, exits 0)
+```bash
 docker build -t kestrel-delta-9f2 .
-docker run --rm -e API_KEY="$env:GEMINI_API_KEY" -e SOURCE_BASE_URL="$env:SOURCE_BASE_URL" kestrel-delta-9f2 main.py
+docker run --rm -e API_KEY="$GEMINI_API_KEY" -e SOURCE_BASE_URL="$SOURCE_BASE_URL" kestrel-delta-9f2 main.py
 ```
 
-## Scraping, Chunking & Idempotent Delta Strategy
+- On Windows PowerShell, pass env vars using `$env:GEMINI_API_KEY` and `$env:SOURCE_BASE_URL` (e.g. `-e API_KEY="$env:GEMINI_API_KEY" -e SOURCE_BASE_URL="$env:SOURCE_BASE_URL"`).
+- Python 3.12 chosen for dependency compatibility (`python:3.12-slim`).
+- Runs a single sync cycle and exits with code `0`.
 
-- **Scrape & Selection (`src/scraper.py`, `src/main.py`):** Paginates the Help Center API sorted by `updated_at desc` (`MAX_ARTICLES=0` scrapes all published articles), strips nav/scripts/ads, preserves headings/code blocks/relative links, and prepends `Article URL: <url>`. To stay safely within Gemini Free Tier rate limits, `MAX_UPLOAD_ARTICLES` defaults to `50` most recently updated articles (set `0` to sync the full corpus) plus optional `PINNED_ARTICLE_IDS` for core FAQ docs. Because scraping sorts by `updated_at desc`, edits to older articles bubble to the top and are detected as `updated`.
-- **Chunking & Estimated Chunks (`src/uploader.py`):** Configures Gemini `file_search_stores` with `white_space_config` (`max_tokens_per_chunk=300`, `max_overlap_tokens=40`). Because Gemini performs chunking server-side and does not return an exact per-file chunk count, `estimated_chunks_embedded` is explicitly **estimated** via `1 + ceil((words - 300) / 260)` (when `words > 300`), logged alongside the store's `active_documents_count`.
-- **Idempotent Delta State (`src/state.py`, `src/uploader.py`):** Uses SHA-256 over normalized Markdown. Each uploaded document is tagged with deterministic `display_name` (`<article_id>__<slug>.md`) and `custom_metadata` (`article_id`, `article_url`, `content_hash`). The remote store is the **source of truth**: even if GitHub Actions cache (`state/sync_state.json`) is evicted, unchanged articles are reconciled from remote metadata without duplicate uploads, and changed articles delete stale remote docs (`force=True`) before re-uploading.
+## Sync Scope, Chunking & Delta Logic
 
-## Daily Job Logs
+- **Scope:** Scrapes all 399 published articles (`MAX_ARTICLES=0`, sorted by `updated_at desc`), but uploads only the 50 most recently updated articles plus `PINNED_ARTICLE_IDS` to stay within Gemini Free Tier limits.
+- **Chunking:** Uses Gemini `white_space_config` with max `300` tokens per chunk and `40` overlap tokens. Because the Gemini API does not return per-file chunk counts, `estimated_chunks_embedded` is **ESTIMATED** as `1 + ceil((words - 300) / (300 - 40))` (words used as a proxy for tokens) when `words > 300` (`1` for `1..300`, `0` if empty).
+- **Delta logic:** Computes SHA-256 over normalized Markdown to classify articles as `added`, `updated`, or `skipped`. Updated articles delete the old remote document (`force=True`) before re-uploading. If local state (`state/sync_state.json`) is missing, the uploader reconciles against `article_id` and `content_hash` metadata in the remote store (`recovered_from_remote`) so unchanged files are not uploaded twice; GitHub Actions cache is strictly an optimization while the remote store remains the source of truth.
 
-- Workflow: [.github/workflows/daily-sync.yml](.github/workflows/daily-sync.yml) (runs daily at `02:00 UTC` via Docker; note GitHub disables scheduled crons on public repos after 60 days of inactivity).
-- Latest Job Logs / Artifact: `[TODO: paste public GitHub Actions run URL]`
+## Daily Job
 
-## Assistant Verification Screenshot
+- GitHub Actions workflow: [.github/workflows/daily-sync.yml](.github/workflows/daily-sync.yml) (`cron: "0 2 * * *"` + `workflow_dispatch`); the same `src.ask` check also runs in the workflow (see run summary).
+- Run log: https://github.com/nauqpm/kestrel-delta-9f2/actions/runs/50764794868
+- Note: GitHub masks the source URL as `***` in logs because it is stored as a secret.
+- Note: GitHub disables scheduled `cron` workflows on public repositories after 60 days of inactivity.
 
-- Because Gemini `file_search_stores` created via API are not listed in an AI Studio Playground sidebar, verification runs `python -m src.ask` directly against the API-populated store with [prompts/system_prompt.txt](prompts/system_prompt.txt) _(optional AI Studio UI screenshot may also be added alongside it)_.
-- Sample query: *"How do I add a YouTube video?"*
-- Screenshot: `![Assistant citation screenshot](docs/assistant-screenshot.png)` _(TODO: add screenshot)_
+## Assistant Verification
+
+- **Retrieval (`python -m src.ask`):** Verifies end-to-end File Search retrieval and citations against the API-populated Gemini File Search Store.
+- **Sync (GitHub Actions logs):** Verifies scheduled and manual delta sync runs (`added`/`updated`/`skipped`), chunk estimates, and run artifacts.
+- **Prompt & content (Google AI Studio):** Verifies only the system prompt and answer content (with the Markdown file attached directly), because the AI Studio Tools panel does not offer File Search for API-created stores.
+
+**1. Terminal sanity check (`python -m src.ask`, API File Search Store):**
+
+![Terminal sanity check via src.ask against the API File Search Store](docs/assistant-screenshot.png)
+
+- The `Article URL:` lines at the bottom are printed by the script from File Search metadata; the model's reply sometimes uses Markdown links instead (measured over 5 runs: 2/5 included literal `Article URL:` lines, 5/5 cited the right article).
+- The `grounded segments` count comes from Gemini's grounding attribution and varies across runs.
+
+**2. Google AI Studio (prompt & content check with directly attached file):**
+
+![Google AI Studio verification with directly attached Markdown file](docs/assistant-screenshot-aistudio.jpg)
+
+## What I Cut / Trade-offs
+
+- **50-article upload cap (+ pinned) instead of indexing all 399 articles:** Avoids Gemini Free Tier rate/quota limits while still scraping the full corpus locally (`MAX_UPLOAD_ARTICLES=0` removes the cap).
+- **No remote deletion of unpublished articles & no web UI:** Focuses on idempotent `added`/`updated`/`skipped` sync and CLI verification (`src.ask`) rather than full corpus pruning or a frontend.
+- **Estimated chunk metrics & flat JSON state:** Uses a local white-space formula (since Gemini hides exact server-side chunks) and remote-reconciled JSON state instead of a database.
