@@ -1,0 +1,46 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [".venv", "data", "state", "artifacts", ".playwright-mcp"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "RUF",  # ruff-specific rules
+    "S",    # flake8-bandit (security)
+    "T20",  # flake8-print (anti-slop debug prints)
+    "ARG",  # flake8-unused-arguments
+    "RET",  # flake8-return
+]
+ignore = [
+    "E501",  # line length handled by ruff format
+]
+
+[tool.ruff.lint.per-file-ignores]
+"main.py" = ["T201"]
+"src/main.py" = ["T201"]
+"src/ask.py" = ["T201"]
+"src/api_server.py" = ["T201"]
+"tests/**" = ["S101", "S310", "ARG"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+warn_unused_ignores = true
+disallow_any_generics = true
+no_implicit_reexport = true
+ignore_missing_imports = true
+exclude = ["^\\.venv/", "^data/", "^state/", "^artifacts/"]
