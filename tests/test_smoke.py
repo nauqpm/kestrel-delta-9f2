@@ -19,9 +19,11 @@ class ScaffoldSmokeTest(unittest.TestCase):
         self.assertTrue(hasattr(uploader, "VectorStoreUploader"))
 
     def test_main_returns_nonzero_when_source_url_missing(self) -> None:
-        with patch.dict(os.environ, {"SOURCE_BASE_URL": ""}, clear=False):
-            with patch("src.main.load_dotenv"):
-                self.assertEqual(app_main.run_sync_job(), 1)
+        with (
+            patch.dict(os.environ, {"SOURCE_BASE_URL": ""}, clear=False),
+            patch("src.main.load_dotenv"),
+        ):
+            self.assertEqual(app_main.run_sync_job(), 1)
 
 
 if __name__ == "__main__":

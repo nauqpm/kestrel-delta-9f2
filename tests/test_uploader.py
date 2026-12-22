@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from src.main import run_sync_job, select_articles_for_sync
@@ -23,12 +24,12 @@ from src.uploader import (
 class _FakeDocumentsAPI:
     def __init__(self, initial_docs: list[SimpleNamespace] | None = None) -> None:
         self.docs: list[SimpleNamespace] = list(initial_docs or [])
-        self.deleted: list[tuple[str, dict]] = []
+        self.deleted: list[tuple[str, dict[str, Any]]] = []
 
     def list(self, *, parent: str) -> list[SimpleNamespace]:
         return [doc for doc in self.docs if doc.name.startswith(f"{parent}/documents/")]
 
-    def delete(self, *, name: str, config: dict) -> None:
+    def delete(self, *, name: str, config: dict[str, Any]) -> None:
         self.deleted.append((name, config))
         self.docs = [doc for doc in self.docs if doc.name != name]
 
@@ -41,14 +42,14 @@ class _FakeStoresAPI:
     ) -> None:
         self.documents = _FakeDocumentsAPI(initial_docs=initial_docs)
         self._stores = list(existing_stores or [])
-        self.created: list[dict] = []
-        self.uploaded: list[dict] = []
+        self.created: list[dict[str, Any]] = []
+        self.uploaded: list[dict[str, Any]] = []
         self._counter = 0
 
     def list(self) -> list[SimpleNamespace]:
         return list(self._stores)
 
-    def create(self, *, config: dict) -> SimpleNamespace:
+    def create(self, *, config: dict[str, Any]) -> SimpleNamespace:
         self.created.append(config)
         store = SimpleNamespace(
             name="fileSearchStores/store-1",
@@ -63,7 +64,9 @@ class _FakeStoresAPI:
             if store.name == name:
                 store.active_documents_count = len(self.documents.list(parent=name))
                 return store
-        return SimpleNamespace(name=name, active_documents_count=len(self.documents.list(parent=name)))
+        return SimpleNamespace(
+            name=name, active_documents_count=len(self.documents.list(parent=name))
+        )
 
     def upload_to_file_search_store(
         self,
@@ -241,7 +244,9 @@ class UploaderAndOrchestrationTest(unittest.TestCase):
         )
 
         # Simulate evicted local cache: all 3 arrive as `added` with empty local state.
-        hashes = {a.article_id: compute_content_hash(a.markdown) for a in (art_same, art_changed, art_new)}
+        hashes = {
+            a.article_id: compute_content_hash(a.markdown) for a in (art_same, art_changed, art_new)
+        }
         with tempfile.TemporaryDirectory() as tmpdir:
             paths = {}
             for art in (art_same, art_changed, art_new):
@@ -303,14 +308,20 @@ class UploaderAndOrchestrationTest(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False), patch("src.main.load_dotenv"):
                 with patch("src.main.fetch_articles", return_value=v1_articles):
                     self.assertEqual(run_sync_job(uploader=uploader), 0)
-                    r1 = json.loads((base / "artifacts" / "last_run.json").read_text(encoding="utf-8"))
+                    r1 = json.loads(
+                        (base / "artifacts" / "last_run.json").read_text(encoding="utf-8")
+                    )
 
                     self.assertEqual(run_sync_job(uploader=uploader), 0)
-                    r2 = json.loads((base / "artifacts" / "last_run.json").read_text(encoding="utf-8"))
+                    r2 = json.loads(
+                        (base / "artifacts" / "last_run.json").read_text(encoding="utf-8")
+                    )
 
                 with patch("src.main.fetch_articles", return_value=v2_articles):
                     self.assertEqual(run_sync_job(uploader=uploader), 0)
-                    r3 = json.loads((base / "artifacts" / "last_run.json").read_text(encoding="utf-8"))
+                    r3 = json.loads(
+                        (base / "artifacts" / "last_run.json").read_text(encoding="utf-8")
+                    )
                     saved = load_state(base / "state" / "sync_state.json")
 
         self.assertEqual((r1["added"], r1["updated"], r1["skipped"]), (2, 0, 0))

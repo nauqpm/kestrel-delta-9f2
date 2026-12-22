@@ -6,9 +6,10 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Any
 
 from src.scraper import Article
 
@@ -44,7 +45,7 @@ def compute_content_hash(content: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _read_raw_state_payload(state_path: Path) -> dict:
+def _read_raw_state_payload(state_path: Path) -> dict[str, Any]:
     if not state_path.exists():
         return {}
     try:

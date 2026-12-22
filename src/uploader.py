@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Protocol
 
 from google import genai
 from google.genai import types
@@ -191,7 +192,7 @@ class GeminiFileSearchUploader:
                 info = parse_remote_document(doc)
                 if info.article_id:
                     indexed.setdefault(info.article_id, []).append(info)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("Could not list remote documents for %s (%s).", store_name, exc)
         return indexed
 
@@ -204,8 +205,10 @@ class GeminiFileSearchUploader:
                 config={"force": True},
             )
             logger.info("Deleted stale remote document: %s", document_name)
-        except Exception as exc:  # noqa: BLE001 - remote doc may already be absent
-            logger.warning("Could not delete stale document %s (%s); continuing.", document_name, exc)
+        except Exception as exc:
+            logger.warning(
+                "Could not delete stale document %s (%s); continuing.", document_name, exc
+            )
 
     def _wait_for_operation(self, operation: Any) -> Any:
         deadline = time.monotonic() + self._operation_timeout
@@ -257,7 +260,9 @@ class GeminiFileSearchUploader:
                 )
                 finished = self._wait_for_operation(operation)
                 response = getattr(finished, "response", None)
-                doc_name = getattr(response, "document_name", None) if response is not None else None
+                doc_name = (
+                    getattr(response, "document_name", None) if response is not None else None
+                )
                 chunks = estimate_chunk_count(
                     article.markdown,
                     max_tokens_per_chunk=self._max_tokens_per_chunk,
@@ -268,7 +273,7 @@ class GeminiFileSearchUploader:
                     remote_document_name=str(doc_name) if doc_name else None,
                     estimated_chunks=chunks,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 last_error = exc
                 if attempt < 3:
                     backoff = attempt * 3.0
@@ -281,7 +286,8 @@ class GeminiFileSearchUploader:
                     )
                     time.sleep(backoff)
 
-        assert last_error is not None
+        if last_error is None:
+            raise RuntimeError("Upload failed without captured exception")
         raise last_error
 
     def sync_delta(
@@ -369,7 +375,7 @@ class GeminiFileSearchUploader:
             refreshed = self._client.file_search_stores.get(name=store_name)
             raw_count = getattr(refreshed, "active_documents_count", None)
             active_docs = int(raw_count) if raw_count is not None else None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("Could not refresh store stats for %s (%s).", store_name, exc)
 
         total_files = len(final_added) + len(final_updated)

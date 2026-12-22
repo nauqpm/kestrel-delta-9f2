@@ -30,14 +30,14 @@ class AskMetadataSourcesTest(unittest.TestCase):
         grounding = SimpleNamespace(
             grounding_chunks=[
                 _make_chunk(url_secondary),  # index 0
-                _make_chunk(url_primary),    # index 1
-                _make_chunk(url_primary),    # index 2 (same URL as index 1)
+                _make_chunk(url_primary),  # index 1
+                _make_chunk(url_primary),  # index 2 (same URL as index 1)
             ],
             grounding_supports=[
-                _make_support(0),        # secondary (1)
+                _make_support(0),  # secondary (1)
                 _make_support(1, 2, 0),  # primary (1), secondary (2) — same URL deduped per segment
-                _make_support(1),        # primary (2)
-                _make_support(2),        # primary (3)
+                _make_support(1),  # primary (2)
+                _make_support(2),  # primary (3)
             ],
         )
 

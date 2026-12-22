@@ -6,9 +6,10 @@ import logging
 import re
 import time
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup, Tag
@@ -56,6 +57,7 @@ class _CleanMarkdownConverter(MarkdownConverter):
     """Markdownify converter tuned for clean documentation output."""
 
     def convert_pre(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        del parent_tags
         if not text:
             return ""
         code_tag = el.find("code")
@@ -73,9 +75,14 @@ class _CleanMarkdownConverter(MarkdownConverter):
 def _extract_code_language(tag: Any) -> str:
     if not isinstance(tag, Tag):
         return ""
-    classes = tag.get("class") or []
+    raw_classes = tag.get("class")
+    classes: list[str] = (
+        [str(c) for c in raw_classes]
+        if isinstance(raw_classes, list)
+        else ([str(raw_classes)] if raw_classes else [])
+    )
     for cls in classes:
-        match = _LANG_CLASS_PATTERN.search(str(cls))
+        match = _LANG_CLASS_PATTERN.search(cls)
         if match:
             return match.group(1).lower()
     return ""
@@ -99,7 +106,7 @@ def _strip_noise_elements(soup: BeautifulSoup) -> None:
         tag.decompose()
 
     for tag in list(soup.find_all(True)):
-        if not isinstance(tag, Tag) or tag.attrs is None:
+        if not isinstance(tag, Tag) or not tag.attrs:
             continue
         classes = " ".join(str(c) for c in (tag.get("class") or []))
         elem_id = str(tag.get("id") or "")
@@ -175,7 +182,10 @@ def _get_json_with_retry(
                 time.sleep(min(retry_after, 15.0))
                 continue
             response.raise_for_status()
-            return response.json()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise ValueError(f"Expected JSON object from {url}")
+            return payload
         except (httpx.HTTPError, ValueError) as exc:
             last_error = exc
             if attempt < max_attempts:
@@ -189,7 +199,8 @@ def _get_json_with_retry(
                     max_attempts,
                 )
                 time.sleep(wait)
-    assert last_error is not None
+    if last_error is None:
+        raise RuntimeError(f"Failed to fetch {url} without captured exception")
     raise last_error
 
 

@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Sequence
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -57,7 +58,7 @@ def _parse_csv_env(*names: str) -> tuple[str, ...]:
     return tuple(values)
 
 
-def _write_run_report(report_path: Path, report: dict) -> None:
+def _write_run_report(report_path: Path, report: dict[str, Any]) -> None:
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
@@ -160,7 +161,7 @@ def run_sync_job(*, uploader: VectorStoreUploader | None = None) -> int:
         _write_run_report(
             report_path,
             {
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "timestamp_utc": datetime.now(UTC).isoformat(),
                 "mode": "dry_run",
                 "store_name": persisted_store_name,
                 "total_scraped": len(scraped_articles),
@@ -232,7 +233,7 @@ def run_sync_job(*, uploader: VectorStoreUploader | None = None) -> int:
     save_state(state_path, next_state, store_name=summary.store_name)
 
     report = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "mode": "live",
         "store_name": summary.store_name,
         "store_active_documents": summary.store_active_documents,
