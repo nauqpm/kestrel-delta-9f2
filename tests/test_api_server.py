@@ -6,6 +6,7 @@ import json
 import tempfile
 import threading
 import unittest
+from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,10 +32,9 @@ class _FakeGeminiModels:
         self._chunks = chunks
         self.calls: list[dict[str, Any]] = []
 
-    def generate_content_stream(self, **kwargs: Any):
+    def generate_content_stream(self, **kwargs: Any) -> Iterator[SimpleNamespace]:
         self.calls.append(kwargs)
-        for chunk in self._chunks:
-            yield chunk
+        yield from self._chunks
 
 
 class _FakeGeminiClient:
@@ -65,7 +65,9 @@ class ChatStoreTest(unittest.TestCase):
             self.assertEqual(store.count_conversations(), 0)
 
             store.upsert_conversation("conv_1", "First question about screens", timestamp_ms=1000)
-            store.append_message("conv_1", "u1", "user", "First question about screens", created_at=1000)
+            store.append_message(
+                "conv_1", "u1", "user", "First question about screens", created_at=1000
+            )
             store.append_message(
                 "conv_1",
                 "a1",
@@ -75,8 +77,12 @@ class ChatStoreTest(unittest.TestCase):
                 created_at=1050,
             )
 
-            store.upsert_conversation("conv_2", "Second question about playlists", timestamp_ms=2000)
-            store.append_message("conv_2", "u2", "user", "Second question about playlists", created_at=2000)
+            store.upsert_conversation(
+                "conv_2", "Second question about playlists", timestamp_ms=2000
+            )
+            store.append_message(
+                "conv_2", "u2", "user", "Second question about playlists", created_at=2000
+            )
 
             self.assertEqual(store.count_conversations(), 2)
             listed = store.list_conversations()
@@ -87,7 +93,9 @@ class ChatStoreTest(unittest.TestCase):
             self.assertIsNotNone(detail)
             assert detail is not None
             self.assertEqual(len(detail["messages"]), 2)
-            self.assertEqual(detail["messages"][1]["sources"][0]["url"], "https://example.com/setup")
+            self.assertEqual(
+                detail["messages"][1]["sources"][0]["url"], "https://example.com/setup"
+            )
 
             self.assertTrue(store.delete_conversation("conv_1"))
             self.assertFalse(store.delete_conversation("conv_1"))
@@ -281,10 +289,14 @@ class ApiServerTest(unittest.TestCase):
         # Minimal 1x1 PNG header bytes
         png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
         valid_body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="sample.png"\r\n'
-            f"Content-Type: image/png\r\n\r\n"
-        ).encode("utf-8") + png_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="file"; filename="sample.png"\r\n'
+                f"Content-Type: image/png\r\n\r\n"
+            ).encode()
+            + png_bytes
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
 
         status, _, raw = _http_request(
             self.base_url,
@@ -304,7 +316,7 @@ class ApiServerTest(unittest.TestCase):
             f'Content-Disposition: form-data; name="file"; filename="notes.txt"\r\n'
             f"Content-Type: text/plain\r\n\r\n"
             f"hello\r\n--{boundary}--\r\n"
-        ).encode("utf-8")
+        ).encode()
         bad_status, _, _ = _http_request(
             self.base_url,
             "POST",

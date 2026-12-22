@@ -27,7 +27,7 @@ from google import genai
 from google.genai import types
 
 from src.ask import DEFAULT_PROMPT_PATH, _extract_article_url, _extract_metadata_sources
-from src.chat_store import ChatStore, DEFAULT_CHAT_DB_PATH
+from src.chat_store import DEFAULT_CHAT_DB_PATH, ChatStore
 from src.state import load_store_name
 
 DATA_URL_RE = re.compile(r"^data:([^;]+);base64,(.+)$", re.DOTALL)
@@ -66,8 +66,7 @@ class AppRuntime:
             self.client = genai.Client(api_key=self.api_key)
 
         self.model = (
-            model_override.strip()
-            or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+            model_override.strip() or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         )
         self.temperature = float(os.getenv("GEMINI_TEMPERATURE", "0").strip() or "0")
 
@@ -184,14 +183,15 @@ def _collect_grounding_results(grounding: object) -> list[dict[str, str]]:
 
 
 def _parse_multipart_file(content_type: str, body: bytes) -> tuple[str, str, bytes] | None:
-    raw = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + body
+    raw = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + body
     msg = BytesParser(policy=email_policy).parsebytes(raw)
     if not msg.is_multipart():
         return None
     for part in msg.iter_parts():
         filename = part.get_filename()
         if filename:
-            payload = part.get_payload(decode=True) or b""
+            raw_payload = part.get_payload(decode=True)
+            payload = raw_payload if isinstance(raw_payload, bytes) else b""
             mime = part.get_content_type() or "application/octet-stream"
             return (filename, mime, payload)
     return None
@@ -308,7 +308,9 @@ def make_handler(runtime: AppRuntime, *, quiet_logs: bool = False) -> type[BaseH
                 return
 
             comment = payload.get("comment")
-            comment_str = str(comment).strip() if isinstance(comment, str) and comment.strip() else None
+            comment_str = (
+                str(comment).strip() if isinstance(comment, str) and comment.strip() else None
+            )
 
             saved = runtime.chat_store.save_feedback(
                 message_id=message_id,
@@ -343,7 +345,7 @@ def make_handler(runtime: AppRuntime, *, quiet_logs: bool = False) -> type[BaseH
             )
 
         def _write_sse(self, event: dict[str, Any]) -> None:
-            chunk = f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8")
+            chunk = f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
             self.wfile.write(chunk)
             self.wfile.flush()
 
@@ -373,7 +375,9 @@ def make_handler(runtime: AppRuntime, *, quiet_logs: bool = False) -> type[BaseH
             if latest_user is not None:
                 user_text, user_images = _extract_message_text_and_images(latest_user)
                 user_msg_id = str(latest_user.get("id") or f"msg_u_{uuid.uuid4().hex[:12]}")
-                subject_seed = user_text or (f"Image inquiry ({len(user_images)})" if user_images else "New conversation")
+                subject_seed = user_text or (
+                    f"Image inquiry ({len(user_images)})" if user_images else "New conversation"
+                )
                 runtime.chat_store.upsert_conversation(conversation_id, subject_seed, user_ts)
                 runtime.chat_store.append_message(
                     conversation_id,
@@ -388,7 +392,9 @@ def make_handler(runtime: AppRuntime, *, quiet_logs: bool = False) -> type[BaseH
             page_name = view_ctx.get("page")
             system_instruction = runtime.system_prompt
             if page_name:
-                system_instruction += f"\n• User is currently viewing the '{page_name}' portal page."
+                system_instruction += (
+                    f"\n• User is currently viewing the '{page_name}' portal page."
+                )
 
             self.send_response(HTTPStatus.OK)
             self._send_cors_headers()
@@ -478,7 +484,9 @@ def make_handler(runtime: AppRuntime, *, quiet_logs: bool = False) -> type[BaseH
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run local HTTP/SSE chat bridge for Gemini File Search.")
+    parser = argparse.ArgumentParser(
+        description="Run local HTTP/SSE chat bridge for Gemini File Search."
+    )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
     parser.add_argument("--store-name", default="", help="Override FILE_SEARCH_STORE_NAME")
